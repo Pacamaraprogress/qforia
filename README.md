@@ -11,6 +11,8 @@ This repository is a fork of [iPullRank-dev/qforia](https://github.com/iPullRank
 
 Both sit next to the query in the results table, are in every CSV export, and are saved with each run.
 
+The fork also adds a model guide. The picker lists 11 current Gemini models, and the app shows what each one is, what it costs and what to watch out for. See [Models](#models).
+
 ## Quick start
 
 You need Python 3.11 or newer and a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey).
@@ -57,8 +59,8 @@ Sidebar settings:
 
 | Setting | What it does |
 |---|---|
-| **Gemini model** | `gemini-3.8-flash` by default. Choose **Custom…** to type any other model id. |
-| **Thinking level** | `low`, `medium` or `high`. `model default` sends nothing. |
+| **Gemini model** | `gemini-3.8-flash` by default. The **About this model** box under the picker describes the selected model. Choose **Custom…** to type any other model id. |
+| **Thinking level** | `low`, `medium` or `high`. `model default` sends nothing, so the model uses its own default level. |
 | **Fallback model** | Used for a pass only when the main model keeps failing. |
 | **Input Mode** | One query, or a list with one query per line. |
 | **Search Mode** | *AI Overview (simple)* asks for at least 10 queries per pass. *AI Mode (complex)* asks for at least 20. |
@@ -92,17 +94,37 @@ Above the table, the fan-out diagram shows seed → type → queries. Thicker ed
 
 ## Models
 
-The model list in `qforia.py` was checked against Google's pages on 1 December 2026.
+The picker lists 11 Gemini models. In the app, the **About this model** box in the sidebar describes the selected one, and the **Models** tab compares them all.
 
-| Model id | Note |
-|---|---|
-| `gemini-3.8-flash` | Default. The model upstream v2 was built on. |
-| `gemini-4-hydrogen` | Lowest-priced Gemini 4 model |
-| `gemini-3.6-flash` | |
-| `gemini-3.5-flash-lite` | Cheapest. Also the default fallback. |
-| `gemini-3.1-pro-preview` | Preview model |
+| Model id | What it is | Input / output per 1M tokens | Free tier | Default thinking | Notes |
+|---|---|---|---|---|---|
+| `gemini-3.8-flash` | Default. Google's most capable Flash model, and the one upstream v2 was built on. | $0.75 / $3.75 | yes | medium | From 1 January 2027: $1.50 / $7.50 |
+| `gemini-4-hydrogen` | The everyday Gemini 4 model, built for speed and efficiency. Lowest-priced Gemini 4 model. | $1.50 / $7.50 | yes | high | |
+| `gemini-4-neon` | Gemini 4 model aimed at finishing complex tasks quickly. | $3.00 / $15.00 | no | high | |
+| `gemini-4-argon` | Gemini 4 reasoning model. Google describes it as faster and lighter on tokens than Carbon. | $4.00 / $20.00 | no | medium | Price doubled on 1 December 2026 |
+| `gemini-4-carbon` | Google's strongest reasoning model. | $4.00 / $20.00 | no | medium | Price doubled on 1 December 2026 |
+| `gemini-3.6-flash` | An earlier Flash model, for general everyday tasks. | $0.75 / $3.75 | yes | medium | From 1 January 2027: $1.50 / $7.50 |
+| `gemini-3.5-flash-lite` | Low-cost model built for high-volume work, such as long bulk lists. Also the default fallback. | $0.30 / $2.50 | yes | minimal | |
+| `gemini-3.1-flash-lite` | Older low-cost model. | $0.25 / $1.50 | yes | minimal | Earliest shutdown date: 7 May 2027. Replacement: `gemini-3.5-flash-lite`. |
+| `gemini-3.1-pro-preview` | Pro model of the Gemini 3 generation. | $2.00 / $12.00 | no | high | Preview model |
+| `gemini-3-flash-preview` | Legacy Flash model. | $0.50 / $3.00 | yes | high | Preview model. Google names `gemini-3.6-flash` as its replacement. |
+| `gemini-2.5-flash-lite` | Small model from the 2.5 generation. The cheapest in the list. | $0.10 / $0.40 | yes | off | Google says access to the 2.5 models is limited to accounts that have used them before, so a new API key may be refused. |
 
-Google retires model ids often. If a model stops working, check the [deprecations page](https://ai.google.dev/gemini-api/docs/deprecations) and the [models page](https://ai.google.dev/gemini-api/docs/models), then edit `GEMINI_MODELS` near the top of `streamlit/qforia.py` or use **Custom…**. Prices are on the [pricing page](https://ai.google.dev/gemini-api/docs/pricing).
+How to read the table:
+
+- **Price** is in US dollars per 1M tokens on Google's standard paid tier, checked on 1 December 2026. The output price also covers thinking tokens.
+- **Free tier** "no" means the API key needs billing turned on.
+- **Default thinking** is the level the model uses when **Thinking level** is `model default`. `low`, `medium` and `high` work on all 11 models.
+
+Picking one:
+
+- Not sure: keep the default.
+- Long bulk lists: the Lite models cost the least per token.
+- No billing on your key: pick a model with a free tier.
+
+The app does not fetch any of this from Google. The guide is a list in the code (`MODEL_GUIDE`, near the top of `streamlit/qforia.py`). It switches to an announced price on the day that price starts, and it knows nothing about changes Google announced after 1 December 2026.
+
+Google changes prices and retires model ids often. If a model stops working, check the [deprecations page](https://ai.google.dev/gemini-api/docs/deprecations) and the [models page](https://ai.google.dev/gemini-api/docs/models), then edit `MODEL_GUIDE` or use **Custom…**. Current prices are on the [pricing page](https://ai.google.dev/gemini-api/docs/pricing), and default thinking levels are on the [thinking page](https://ai.google.dev/gemini-api/docs/thinking).
 
 Cost grows with passes: one seed query at 5 passes is 5 Gemini requests. A bulk list of 20 queries at 5 passes is 100.
 
@@ -155,4 +177,4 @@ Remove each one again with `git rm`, for example `git rm streamlit/qforia.sqlite
 
 ## Credits
 
-Qforia is made by [iPullRank](https://ipullrank.com/). This fork adds the two columns above, updates the model list, and leaves out upstream's two older scripts.
+Qforia is made by [iPullRank](https://ipullrank.com/). This fork adds the two columns above and the model guide, and leaves out upstream's two older scripts.
