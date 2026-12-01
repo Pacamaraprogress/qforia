@@ -1797,7 +1797,9 @@ with st.sidebar:
                                            help="auto = bfloat16 on CUDA, float32 elsewhere. float16 is not supported.")
 
     with st.expander("Storage", expanded=False):
-        db_path = st.text_input("SQLite DB path", value=os.path.join(APP_DIR, "qforia.sqlite"))
+        # Fork change: own file name. Upstream tracks "qforia.sqlite" in git; this fork does not, and a
+        # later merge of upstream would replace a local file of that name with upstream's copy.
+        db_path = st.text_input("SQLite DB path", value=os.path.join(APP_DIR, "qforia_runs.sqlite"))
         save_to_db = st.checkbox("Save runs to SQLite", value=True)
 
     with st.expander("Rank lookups (FetchSERP)", expanded=False):

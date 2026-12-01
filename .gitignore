@@ -8,7 +8,8 @@ venv/
 secrets.toml
 .env
 
-# SQLite side files written while the app is open
+# Run history: your saved queries stay on your machine
+*.sqlite
 *.sqlite-wal
 *.sqlite-shm
 

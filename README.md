@@ -108,9 +108,9 @@ Cost grows with passes: one seed query at 5 passes is 5 Gemini requests. A bulk 
 
 ## Storage
 
-Runs are saved to `streamlit/qforia.sqlite` by default. That file comes from upstream and already holds upstream's saved runs. Opening the app changes it, so `git status` will show it as modified.
+Runs are saved to `streamlit/qforia_runs.sqlite` by default. The app creates that file the first time it opens. All `.sqlite` files are in `.gitignore`, so your saved queries are not committed.
 
-To keep your own runs out of git, open **Storage** in the sidebar and point **SQLite DB path** at a file outside the repository.
+Upstream saves to `streamlit/qforia.sqlite` and keeps that file, with its own runs, in its repository. This fork does not track it and uses a different file name, so merging upstream later cannot replace your history. To save somewhere else, open **Storage** in the sidebar and change **SQLite DB path**.
 
 Databases made before this fork's columns existed still open. The app adds the two columns on first use, and older runs show empty Related FAQ and Industry Scope cells.
 
@@ -126,7 +126,7 @@ To turn it on, set `CLUSTERING_ENABLED = True` in `streamlit/qforia.py` and unco
 |---|---|
 | `streamlit/qforia.py` | The app |
 | `streamlit/requirements.txt` | Python packages |
-| `streamlit/qforia.sqlite` | Default run history (from upstream) |
+| `streamlit/qforia_runs.sqlite` | Your run history. Made on first use, not in the repository. |
 | `streamlit/qforia-single.py`, `streamlit/qforia-fetchserp.py` | Older upstream scripts, unchanged here. They use the retired `google-generativeai` package and old model ids. Use `qforia.py` instead. |
 | `.devcontainer/` | GitHub Codespaces setup |
 
@@ -145,6 +145,8 @@ git merge upstream/main
 ```
 
 If `streamlit/qforia.py` conflicts, keep upstream's version and re-apply the marked additions.
+
+Git will also report a conflict on `streamlit/qforia.sqlite` whenever upstream has changed its copy. That file is upstream's history, not yours. Remove it again with `git rm streamlit/qforia.sqlite`.
 
 ## Credits
 
