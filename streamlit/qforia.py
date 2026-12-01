@@ -17,6 +17,8 @@ Fork additions (Pacamaraprogress/qforia)
 - Two extra fields per synthetic query: Related FAQ (the question a searcher would
   ask next) and Industry Scope (sector or use case). Shown next to the query in the
   table, included in every CSV export and saved in SQLite.
+- Model guide (MODEL_GUIDE): what each Gemini model in the picker is, its price, free
+  tier and default thinking level. Shown under the picker and in the Models tab.
 
 Run:  streamlit run streamlit/qforia.py
 """
@@ -56,15 +58,86 @@ APP_DIR = os.path.dirname(os.path.abspath(__file__))
 # =========================================================================
 # Constants
 # =========================================================================
-# Model ids checked against Google's model + deprecation pages on 2026-12-01.
-# "gemini-3.5-flash" was dropped: Google now routes that id to gemini-3.6-flash.
-GEMINI_MODELS = [
-    "gemini-3.8-flash",        # default (the model upstream v2 was built on)
-    "gemini-4-hydrogen",       # lowest-priced Gemini 4 model
-    "gemini-3.6-flash",
-    "gemini-3.5-flash-lite",
-    "gemini-3.1-pro-preview",
-]
+# Fork addition: model guide. One entry per Gemini text model the picker offers.
+# Facts come from Google's models, pricing, thinking and deprecations pages, checked on the date in
+# MODEL_GUIDE_CHECKED. Re-check all four pages before you change or extend this.
+#   about      what the model is, in one or two short sentences
+#   prices     list of (first day the price applies as "YYYY-MM-DD", or None; input; output), oldest
+#              first. US dollars per 1M tokens, standard paid tier, text prompts up to 200k tokens.
+#              The output price also covers thinking tokens.
+#   free_tier  whether Google lists a free tier for the model
+#   thinking   the thinking level the model uses when the app sends none ("model default")
+#   note       what to know before a run: preview status, announced shutdown, access limits
+# "gemini-3.5-flash" is left out on purpose: Google routes that id to gemini-3.6-flash.
+MODEL_GUIDE_CHECKED = "2026-12-01"
+MODEL_GUIDE_PRICING_URL = "https://ai.google.dev/gemini-api/docs/pricing"
+MODEL_GUIDE_MODELS_URL = "https://ai.google.dev/gemini-api/docs/models"
+MODEL_GUIDE = {
+    "gemini-3.8-flash": {
+        "about": "Qforia's default and the model upstream v2 was built on. Google's most capable Flash model.",
+        "prices": [(None, 0.75, 3.75), ("2027-01-01", 1.50, 7.50)],
+        "free_tier": True, "thinking": "medium", "note": "",
+    },
+    "gemini-4-hydrogen": {
+        "about": "The everyday Gemini 4 model, built for speed and efficiency. Lowest-priced Gemini 4 model.",
+        "prices": [(None, 1.50, 7.50)],
+        "free_tier": True, "thinking": "high", "note": "",
+    },
+    "gemini-4-neon": {
+        "about": "Gemini 4 model aimed at finishing complex tasks quickly.",
+        "prices": [(None, 3.00, 15.00)],
+        "free_tier": False, "thinking": "high", "note": "",
+    },
+    "gemini-4-argon": {
+        "about": "Gemini 4 reasoning model. Google describes it as faster and lighter on tokens than Carbon.",
+        "prices": [(None, 4.00, 20.00)],
+        "free_tier": False, "thinking": "medium",
+        "note": "The price doubled on 1 December 2026. Before that it was $2.00 in, $10.00 out.",
+    },
+    "gemini-4-carbon": {
+        "about": "Google's strongest reasoning model.",
+        "prices": [(None, 4.00, 20.00)],
+        "free_tier": False, "thinking": "medium",
+        "note": "The price doubled on 1 December 2026. Before that it was $2.00 in, $10.00 out.",
+    },
+    "gemini-3.6-flash": {
+        "about": "An earlier Flash model, for general everyday tasks.",
+        "prices": [(None, 0.75, 3.75), ("2027-01-01", 1.50, 7.50)],
+        "free_tier": True, "thinking": "medium", "note": "",
+    },
+    "gemini-3.5-flash-lite": {
+        "about": "Low-cost model built for high-volume work, such as long bulk lists. Also the default fallback.",
+        "prices": [(None, 0.30, 2.50)],
+        "free_tier": True, "thinking": "minimal", "note": "",
+    },
+    "gemini-3.1-flash-lite": {
+        "about": "Older low-cost model.",
+        "prices": [(None, 0.25, 1.50)],
+        "free_tier": True, "thinking": "minimal",
+        "note": "Google lists 7 May 2027 as the earliest shutdown date and names gemini-3.5-flash-lite "
+                "as the replacement.",
+    },
+    "gemini-3.1-pro-preview": {
+        "about": "Pro model of the Gemini 3 generation.",
+        "prices": [(None, 2.00, 12.00)],
+        "free_tier": False, "thinking": "high",
+        "note": "Preview model. No shutdown date announced.",
+    },
+    "gemini-3-flash-preview": {
+        "about": "Legacy Flash model.",
+        "prices": [(None, 0.50, 3.00)],
+        "free_tier": True, "thinking": "high",
+        "note": "Preview model. Google names gemini-3.6-flash as its replacement. No shutdown date announced.",
+    },
+    "gemini-2.5-flash-lite": {
+        "about": "Small model from the 2.5 generation. The cheapest model in this list.",
+        "prices": [(None, 0.10, 0.40)],
+        "free_tier": True, "thinking": "off",
+        "note": "Google says access to the 2.5 models is limited to accounts that have used them before, "
+                "so a new API key may be refused.",
+    },
+}
+GEMINI_MODELS = list(MODEL_GUIDE)  # picker order; the first entry is the default
 FALLBACK_CHOICES = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "(none)"]
 THINKING_CHOICES = ["model default", "low", "medium", "high"]
 
@@ -138,6 +211,75 @@ class RunConfig:
 
 def utcnow() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+# -------------------------------------------------------------------------
+# Fork addition: model guide helpers. They only read MODEL_GUIDE; nothing is fetched.
+# -------------------------------------------------------------------------
+def _guide_day(iso: str) -> str:
+    """'2027-01-01' -> '1 January 2027'."""
+    d = datetime.strptime(iso, "%Y-%m-%d")
+    return f"{d.day} {d.strftime('%B %Y')}"
+
+
+def model_prices(model_id: str, today: str | None = None) -> tuple[tuple | None, tuple | None]:
+    """Price entries for a guide model: (the one that applies today, the next announced change).
+
+    Each entry is (start day or None, input price, output price). Both results are None for a model
+    id the guide does not know. `today` is "YYYY-MM-DD" and defaults to this machine's date.
+    """
+    info = MODEL_GUIDE.get(model_id)
+    if not info:
+        return None, None
+    today = today or datetime.now().strftime("%Y-%m-%d")
+    current, upcoming = None, None
+    for entry in info["prices"]:
+        if entry[0] is None or entry[0] <= today:
+            current = entry
+        elif upcoming is None:
+            upcoming = entry
+    if current is None:  # every entry starts in the future: show the first one
+        current, upcoming = info["prices"][0], None
+    return current, upcoming
+
+
+def model_guide_md(model_id: str, today: str | None = None) -> str:
+    """Sidebar text (Markdown) for one model in MODEL_GUIDE. Empty string for any other model id."""
+    info = MODEL_GUIDE.get(model_id)
+    if not info:
+        return ""
+    current, upcoming = model_prices(model_id, today)
+    usd = "\\$"  # a bare $ starts LaTeX in Streamlit Markdown
+    price = f"**Price per 1M tokens:** {usd}{current[1]:.2f} in, {usd}{current[2]:.2f} out."
+    if upcoming:
+        price += f" From {_guide_day(upcoming[0])}: {usd}{upcoming[1]:.2f} in, {usd}{upcoming[2]:.2f} out."
+    lines = [
+        info["about"].replace("$", usd),
+        price,
+        "**Free tier:** " + ("yes." if info["free_tier"] else "no. It needs an API key with billing turned on."),
+        f"**Default thinking level:** {info['thinking']}.",
+    ]
+    if info["note"]:
+        lines.append("**Note:** " + info["note"].replace("$", usd))
+    lines.append(f"Checked on {_guide_day(MODEL_GUIDE_CHECKED)} against [Google's pricing page]"
+                 f"({MODEL_GUIDE_PRICING_URL}). Prices and dates can change.")
+    return "\n\n".join(lines)
+
+
+def model_guide_table(today: str | None = None) -> pd.DataFrame:
+    """Every model in MODEL_GUIDE as one comparison table, with the prices that apply today."""
+    rows = []
+    for model_id, info in MODEL_GUIDE.items():
+        current, upcoming = model_prices(model_id, today)
+        notes = [info["note"]] if info["note"] else []
+        if upcoming:
+            notes.insert(0, f"From {_guide_day(upcoming[0])}: ${upcoming[1]:.2f} in, ${upcoming[2]:.2f} out.")
+        rows.append({
+            "model": model_id, "input_usd": current[1], "output_usd": current[2],
+            "free_tier": "yes" if info["free_tier"] else "no", "thinking": info["thinking"],
+            "about": info["about"], "notes": " ".join(notes),
+        })
+    return pd.DataFrame(rows)
 
 
 # =========================================================================
@@ -1750,12 +1892,19 @@ with st.sidebar:
     )
     gemini_key = (_typed_key or "").strip() or _server_key
     model_choice = st.selectbox("Gemini model", GEMINI_MODELS + ["Custom…"], index=0,
-                                help="gemini-3.8-flash is the default. Pick Custom… to type any other model id "
-                                     "(for example gemini-4-neon or gemini-4-carbon).")
+                                help="gemini-3.8-flash is the default. The box below describes the selected "
+                                     "model, and the Models tab compares all of them. Pick Custom… to type "
+                                     "any other model id.")
     model_name = (st.text_input("Custom model id", value="gemini-3.8-flash").strip()
                   if model_choice == "Custom…" else model_choice)
+    # Fork addition: what the selected model is, what it costs and what to watch out for.
+    with st.expander("About this model", expanded=True):
+        st.caption(model_guide_md(model_name) or
+                   "No guide entry for this model id. Check [Google's models page]"
+                   f"({MODEL_GUIDE_MODELS_URL}) for its price and status.")
     thinking_level = st.selectbox("Thinking level", THINKING_CHOICES, index=0,
-                                  help="Gemini 3.x: low / medium / high. 'model default' sends nothing.")
+                                  help="low / medium / high work on every model in the list. 'model default' "
+                                       "sends nothing, so the model uses its own default level.")
     fallback_choice = st.selectbox("Fallback model", FALLBACK_CHOICES, index=0,
                                    help="Used for a pass only if the primary model keeps failing.")
     fallback_model = None if fallback_choice == "(none)" else fallback_choice
@@ -1877,7 +2026,7 @@ if run_clicked:
             conn.close()
 
 # ---------------------------------------------------------------- views
-tab_results, tab_history, tab_about = st.tabs(["Results", "History", "How it works"])
+tab_results, tab_history, tab_about, tab_models = st.tabs(["Results", "History", "How it works", "Models"])
 
 with tab_results:
     results = st.session_state.results
@@ -1971,3 +2120,28 @@ with tab_about:
 Runs are saved to SQLite (`fanout_passes`, `fanout_queries`, `fanout_clusters`, plus new columns on `runs`);
 the v1 tables are left untouched.
 """)
+
+with tab_models:
+    # Fork addition: the whole model guide as one table.
+    st.markdown(
+        "Every Gemini model in the picker, side by side. Prices are US dollars per 1M tokens on Google's "
+        "standard paid tier. The output price also covers thinking tokens, so a model that thinks more by "
+        "default uses more paid tokens per pass."
+    )
+    st.dataframe(model_guide_table(), hide_index=True, column_config={
+        "model": st.column_config.TextColumn("Model"),
+        "input_usd": st.column_config.NumberColumn("Input / 1M", format="$%.2f"),
+        "output_usd": st.column_config.NumberColumn("Output / 1M", format="$%.2f"),
+        "free_tier": st.column_config.TextColumn("Free tier",
+                                                 help="'no' means the API key needs billing turned on."),
+        "thinking": st.column_config.TextColumn("Default thinking",
+                                                help="The level the model uses when Thinking level is "
+                                                     "'model default'."),
+        "about": st.column_config.TextColumn("What it is", width="large"),
+        "notes": st.column_config.TextColumn("Notes", width="large"),
+    })
+    st.caption(
+        f"Checked on {_guide_day(MODEL_GUIDE_CHECKED)} against Google's [models]({MODEL_GUIDE_MODELS_URL}), "
+        f"[pricing]({MODEL_GUIDE_PRICING_URL}), thinking and deprecations pages. Google changes prices and "
+        "retires models often, so check those pages before a large run."
+    )
