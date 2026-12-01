@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Secrets: never commit API keys (matches secrets.toml in any folder)
+secrets.toml
+.env
+
+# Run history: your saved queries stay on your machine
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Local tooling
+.claude/
+.DS_Store
