@@ -127,7 +127,6 @@ To turn it on, set `CLUSTERING_ENABLED = True` in `streamlit/qforia.py` and unco
 | `streamlit/qforia.py` | The app |
 | `streamlit/requirements.txt` | Python packages |
 | `streamlit/qforia_runs.sqlite` | Your run history. Made on first use, not in the repository. |
-| `streamlit/qforia-single.py`, `streamlit/qforia-fetchserp.py` | Older upstream scripts, unchanged here. They use the retired `google-generativeai` package and old model ids. Use `qforia.py` instead. |
 | `.devcontainer/` | GitHub Codespaces setup |
 
 ## Tested with
@@ -146,8 +145,14 @@ git merge upstream/main
 
 If `streamlit/qforia.py` conflicts, keep upstream's version and re-apply the marked additions.
 
-Git will also report a conflict on `streamlit/qforia.sqlite` whenever upstream has changed its copy. That file is upstream's history, not yours. Remove it again with `git rm streamlit/qforia.sqlite`.
+This fork removed four files that upstream still has. Git reports a conflict on any of them that upstream has changed since the last merge:
+
+- `streamlit/qforia.sqlite` is upstream's run history, not yours.
+- `streamlit/__pycache__/qforia.cpython-310.pyc` is a compiled copy of upstream's app. Python rebuilds it by itself.
+- `streamlit/qforia-single.py` and `streamlit/qforia-fetchserp.py` are upstream's older scripts. They used Gemini model ids that Google has since retired or redirected, and the old `google-generativeai` package. `qforia.py` covers what both did.
+
+Remove each one again with `git rm`, for example `git rm streamlit/qforia.sqlite`.
 
 ## Credits
 
-Qforia is made by [iPullRank](https://ipullrank.com/). This fork only adds the two columns above and updates the model list.
+Qforia is made by [iPullRank](https://ipullrank.com/). This fork adds the two columns above, updates the model list, and leaves out upstream's two older scripts.
