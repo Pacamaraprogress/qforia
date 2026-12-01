@@ -21,22 +21,35 @@ cd qforia/streamlit
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-streamlit run qforia.py
+streamlit run qforia.py --server.address localhost
 ```
 
 The app opens at `http://localhost:8501`. Paste your key in the sidebar, type a query, and press **Run Fan-Out**.
 
 ### Giving the app your API key
 
-Paste it in the **Gemini API Key** field in the sidebar, or let the app fill that field for you from the first of these it finds:
+The app uses the first of these it finds:
 
-1. `GEMINI_API_KEY` in `streamlit/.streamlit/secrets.toml` (this file is in `.gitignore`):
+1. What you paste in the **Gemini API Key** field in the sidebar.
+2. `GEMINI_API_KEY` in `streamlit/.streamlit/secrets.toml` (`secrets.toml` is in `.gitignore`):
    ```toml
    GEMINI_API_KEY = "your-key"
    ```
-2. The `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) environment variable.
+3. The `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) environment variable.
+
+A key from options 2 or 3 stays on the server. The sidebar field stays empty and only says that a saved key is in use.
 
 Never commit a key. This repository is public.
+
+### Who can open the app
+
+Qforia is built for one person on their own computer. Keep `--server.address localhost` in the run command. Without it, Streamlit listens on your whole network, and anyone on the same Wi-Fi can open the app.
+
+Do not host it for other people as it is. Anyone who can open the app can:
+
+- run fan-outs on your Gemini key, if one is saved in secrets or the environment
+- see and export every saved run in the **History** tab
+- point the **SQLite DB path** field at other files on the machine
 
 ## Using it
 

@@ -1740,7 +1740,15 @@ def _default_key() -> str:
 
 with st.sidebar:
     st.header("Configuration")
-    gemini_key = st.text_input("Gemini API Key", value=_default_key(), type="password")
+    # Fork change (security): a key from secrets / environment stays on the server. It is never the
+    # widget's value, because Streamlit sends widget values to every browser that opens the app.
+    _server_key = str(_default_key() or "").strip()
+    _typed_key = st.text_input(
+        "Gemini API Key", type="password",
+        placeholder="Using the key from secrets / environment" if _server_key else "Paste your key",
+        help="Leave empty to use GEMINI_API_KEY from .streamlit/secrets.toml or the environment.",
+    )
+    gemini_key = (_typed_key or "").strip() or _server_key
     model_choice = st.selectbox("Gemini model", GEMINI_MODELS + ["Custom…"], index=0,
                                 help="gemini-3.8-flash is the default. Pick Custom… to type any other model id "
                                      "(for example gemini-4-neon or gemini-4-carbon).")

@@ -4,8 +4,8 @@ __pycache__/
 .venv/
 venv/
 
-# Secrets: never commit API keys
-.streamlit/secrets.toml
+# Secrets: never commit API keys (matches secrets.toml in any folder)
+secrets.toml
 .env
 
 # SQLite side files written while the app is open
