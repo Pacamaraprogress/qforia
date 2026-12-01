@@ -13,6 +13,11 @@ v2.0
 - Single or bulk input, SQLite history (re-open any past run), optional FetchSERP
   rank lookups.
 
+Fork additions (Pacamaraprogress/qforia)
+- Two extra fields per synthetic query: Related FAQ (the question a searcher would
+  ask next) and Industry Scope (sector or use case). Shown next to the query in the
+  table, included in every CSV export and saved in SQLite.
+
 Run:  streamlit run streamlit/qforia.py
 """
 
@@ -51,13 +56,16 @@ APP_DIR = os.path.dirname(os.path.abspath(__file__))
 # =========================================================================
 # Constants
 # =========================================================================
+# Model ids checked against Google's model + deprecation pages on 2026-12-01.
+# "gemini-3.5-flash" was dropped: Google now routes that id to gemini-3.6-flash.
 GEMINI_MODELS = [
-    "gemini-3.8-flash",        # latest flagship (default)
-    "gemini-3.1-pro-preview",
-    "gemini-3.5-flash",
+    "gemini-3.8-flash",        # default (the model upstream v2 was built on)
+    "gemini-4-hydrogen",       # lowest-priced Gemini 4 model
+    "gemini-3.6-flash",
     "gemini-3.5-flash-lite",
+    "gemini-3.1-pro-preview",
 ]
-FALLBACK_CHOICES = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "(none)"]
+FALLBACK_CHOICES = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "(none)"]
 THINKING_CHOICES = ["model default", "low", "medium", "high"]
 
 EMBED_MODEL_ID = "google/embeddinggemma-2"
@@ -167,6 +175,14 @@ def build_fanout_prompt(q: str, mode: str) -> str:
         + ".\nReturn it in a field named 'routing_format' and give a short 'format_reason' (1 sentence)."
     )
 
+    # Fork addition (Pacamaraprogress): two extra fields per query.
+    extras_note = (
+        "For EACH expanded query, also return two more fields:\n"
+        "- 'related_faq': one specific, high-value question a searcher would ask next after that query.\n"
+        "- 'industry_usage': the business sector or use case the query is most relevant to, in 2-4 words "
+        "(e.g., 'Legal Tech', 'Ecommerce Logistics', 'Healthcare Compliance')."
+    )
+
     return (
         "You are simulating Google's AI Mode query fan-out for generative search systems.\n"
         f"The user's original query is: \"{q}\". The selected mode is: \"{mode}\".\n\n"
@@ -181,9 +197,10 @@ def build_fanout_prompt(q: str, mode: str) -> str:
         "The 'reasoning' field explains why that query was generated (tie it to the original query, its type, "
         "and user intent). Do NOT include queries dependent on real-time user history or geolocation.\n\n"
         f"{routing_note}\n\n"
+        f"{extras_note}\n\n"
         "Return only a JSON object that matches the response schema: generation_details "
         "(target_query_count, reasoning_for_count) and expanded_queries (query, type, user_intent, reasoning, "
-        "routing_format, format_reason)."
+        "routing_format, format_reason, related_faq, industry_usage)."
     )
 
 
@@ -209,8 +226,11 @@ FANOUT_SCHEMA = {
                     "reasoning": {"type": "string"},
                     "routing_format": {"type": "string", "enum": ALLOWED_FORMATS},
                     "format_reason": {"type": "string"},
+                    "related_faq": {"type": "string"},
+                    "industry_usage": {"type": "string"},
                 },
-                "required": ["query", "type", "user_intent", "reasoning", "routing_format", "format_reason"],
+                "required": ["query", "type", "user_intent", "reasoning", "routing_format", "format_reason",
+                             "related_faq", "industry_usage"],
             },
         },
     },
@@ -385,6 +405,8 @@ def clean_item(obj: dict) -> dict:
         "reasoning": str(obj.get("reasoning", "")).strip(),
         "routing_format": str(obj.get("routing_format", "")).strip(),
         "format_reason": str(obj.get("format_reason", "")).strip(),
+        "related_faq": str(obj.get("related_faq") or "").strip(),
+        "industry_usage": re.sub(r"\s+", " ", str(obj.get("industry_usage") or "")).strip(),
     }
 
 
@@ -457,6 +479,7 @@ def aggregate_passes(passes: list[dict]) -> pd.DataFrame:
                 a = agg[key] = {
                     "forms": Counter(), "types": Counter(), "formats": Counter(),
                     "intent": "", "reasoning": "", "format_reason": "",
+                    "faq": "", "industries": Counter(),
                     "passes": set(), "ranks": [], "mentions": 0, "first_pass": p["pass_index"],
                 }
             a["mentions"] += 1
@@ -467,6 +490,9 @@ def aggregate_passes(passes: list[dict]) -> pd.DataFrame:
             a["intent"] = a["intent"] or it["user_intent"]
             a["reasoning"] = a["reasoning"] or it["reasoning"]
             a["format_reason"] = a["format_reason"] or it["format_reason"]
+            a["faq"] = a["faq"] or it.get("related_faq", "")
+            if it.get("industry_usage"):
+                a["industries"][it["industry_usage"]] += 1
             if key not in seen_this_pass:
                 seen_this_pass.add(key)
                 a["passes"].add(p["pass_index"])
@@ -482,6 +508,8 @@ def aggregate_passes(passes: list[dict]) -> pd.DataFrame:
             "reasoning": a["reasoning"],
             "routing_format": a["formats"].most_common(1)[0][0] if a["formats"] else "",
             "format_reason": a["format_reason"],
+            "related_faq": a["faq"],
+            "industry_usage": a["industries"].most_common(1)[0][0] if a["industries"] else "",
             "frequency": freq,
             "weight": freq / n_ok if n_ok else 0.0,
             "mentions": a["mentions"],
@@ -865,6 +893,9 @@ def init_db(conn: sqlite3.Connection) -> None:
             examples TEXT,
             FOREIGN KEY (run_id) REFERENCES runs(id)
         )""")
+    # ---- fork additions: Related FAQ + Industry columns (added to existing DBs too) ----
+    for col in ("related_faq", "industry_usage"):
+        _ensure_column(conn, "fanout_queries", col, "TEXT")
     for stmt in (
         "CREATE INDEX IF NOT EXISTS idx_queries_lookup ON queries(lookup_query)",
         "CREATE INDEX IF NOT EXISTS idx_queries_run ON queries(run_id)",
@@ -943,8 +974,8 @@ def save_result(conn: sqlite3.Connection, res: dict, input_mode: str) -> int:
             """INSERT INTO fanout_queries (run_id, lookup_query, query, query_norm, qtype, user_intent, reasoning,
                    routing_format, format_reason, frequency, mentions, weight, avg_rank, first_pass, passes_seen,
                    type_votes, format_votes, cluster_id, cluster_label, x, y, position, result_url, result_title,
-                   embedding, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   embedding, created_at, related_faq, industry_usage)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 run_id, res["seed"], r["query"], r["query_norm"], r["type"], r["user_intent"], r["reasoning"],
                 r["routing_format"], r["format_reason"], int(r["frequency"]), int(r["mentions"]), float(r["weight"]),
@@ -955,7 +986,7 @@ def save_result(conn: sqlite3.Connection, res: dict, input_mode: str) -> int:
                 None if pd.isna(r.get("position")) else _to_int(r.get("position")),
                 r.get("result_url"), r.get("result_title"),
                 np.asarray(emb, dtype=np.float32).tobytes() if isinstance(emb, (np.ndarray, list)) else None,
-                now,
+                now, r.get("related_faq") or "", r.get("industry_usage") or "",
             ),
         )
         fq_ids.append(cur.lastrowid)
@@ -1026,6 +1057,8 @@ def load_saved_run(conn: sqlite3.Connection, run_id: int) -> dict | None:
         qdf[col] = qdf[col].apply(lambda s: json.loads(s) if s else ([] if col == "passes_seen" else {}))
     qdf = qdf.drop(columns=["embedding", "id", "run_id", "created_at", "lookup_query"], errors="ignore")
     qdf["cluster_label"] = qdf["cluster_label"].fillna("")
+    for col in ("related_faq", "industry_usage"):  # NULL for runs saved before these columns existed
+        qdf[col] = qdf[col].fillna("") if col in qdf.columns else ""
     qdf["cluster_id"] = qdf["cluster_id"].fillna(-1).astype(int)
     cdf = pd.read_sql_query("SELECT * FROM fanout_clusters WHERE run_id = ? ORDER BY cluster_id", conn, params=(run_id,))
     cdf = cdf.drop(columns=["id", "run_id"], errors="ignore")
@@ -1515,8 +1548,8 @@ def results_table(res: dict) -> pd.DataFrame:
     df["google"] = df["query"].map(google_search_url)
     df["weight_pct"] = (df["weight"] * 100).round(0)
     df["type_display"] = df["type"].map(lambda t: TYPE_DISPLAY.get(t, str(t).upper()))
-    cols = ["query", "google", "type_display", "user_intent", "routing_format", "cluster_label",
-            "frequency", "weight_pct", "passes_seen", "avg_rank"]
+    cols = ["query", "google", "related_faq", "industry_usage", "type_display", "user_intent", "routing_format",
+            "cluster_label", "frequency", "weight_pct", "passes_seen", "avg_rank"]
     if not (df["cluster_id"] >= 0).any():
         cols.remove("cluster_label")
     if res.get("serp_enabled") and "position" in df.columns:
@@ -1606,6 +1639,10 @@ def render_result(res: dict, key: str) -> None:
         "query": st.column_config.TextColumn("Query", width="large"),
         "google": st.column_config.LinkColumn("Google", display_text="Search ↗",
                                               help="Open this query in Google Search (new tab)"),
+        "related_faq": st.column_config.TextColumn("Related FAQ", width="medium",
+                                                   help="A question a searcher would likely ask next"),
+        "industry_usage": st.column_config.TextColumn("Industry Scope", width="medium",
+                                                      help="Sector or use case this query is most relevant to"),
         "type_display": st.column_config.TextColumn("Type"),
         "user_intent": st.column_config.TextColumn("Intent", width="large"),
         "routing_format": st.column_config.TextColumn("Routing format"),
@@ -1705,7 +1742,8 @@ with st.sidebar:
     st.header("Configuration")
     gemini_key = st.text_input("Gemini API Key", value=_default_key(), type="password")
     model_choice = st.selectbox("Gemini model", GEMINI_MODELS + ["Custom…"], index=0,
-                                help="gemini-3.8-flash is the current flagship.")
+                                help="gemini-3.8-flash is the default. Pick Custom… to type any other model id "
+                                     "(for example gemini-4-neon or gemini-4-carbon).")
     model_name = (st.text_input("Custom model id", value="gemini-3.8-flash").strip()
                   if model_choice == "Custom…" else model_choice)
     thinking_level = st.selectbox("Thinking level", THINKING_CHOICES, index=0,
@@ -1887,7 +1925,8 @@ with tab_history:
             if st.button("Prepare export of all saved fan-out queries"):
                 all_q = pd.read_sql_query(
                     """SELECT q.run_id, r.started_at, r.model_name, r.mode, r.passes, q.lookup_query, q.query,
-                              q.qtype, q.user_intent, q.reasoning, q.routing_format, q.format_reason, q.frequency,
+                              q.qtype, q.user_intent, q.reasoning, q.routing_format, q.format_reason,
+                              q.related_faq, q.industry_usage, q.frequency,
                               q.weight, q.avg_rank, q.passes_seen, q.cluster_id, q.cluster_label, q.position,
                               q.result_url
                          FROM fanout_queries q JOIN runs r ON r.id = q.run_id ORDER BY q.run_id DESC, q.frequency DESC""",

@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Secrets: never commit API keys
+.streamlit/secrets.toml
+.env
+
+# SQLite side files written while the app is open
+*.sqlite-wal
+*.sqlite-shm
+
+# Local tooling
+.claude/
+.DS_Store
